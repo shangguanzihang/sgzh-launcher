@@ -98,7 +98,7 @@ jobs:
           if ($rc -ne 0) { throw 'Launcher rebuild failed.' }
           Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
           Remove-Item Env:VODKA_BUILD_ID -ErrorAction SilentlyContinue
-          & .\scripts\build-release.ps1 -SkipBuild -AllowDirty -BuildId $bid
+          & .\scripts\build-release.ps1 -SkipInstaller -SkipBuild -AllowDirty -BuildId $bid
           if ($LASTEXITCODE -ne 0) { exit 1 }
           exit 0
 
