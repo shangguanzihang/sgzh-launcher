@@ -124,8 +124,12 @@ jobs:
           [IO.File]::WriteAllText($notesPath, $notes, (New-Object Text.UTF8Encoding($false)))
           $tag = 'pr544-0.9.1'
           $title = 'VODKA 0.9.1 + DualSense PS5 Parity (PR #544)'
+          $exists = $true
+          $ErrorActionPreference = 'Continue'
           gh release view $tag *> $null
-          if ($LASTEXITCODE -ne 0) {
+          if ($LASTEXITCODE -ne 0) { $exists = $false }
+          $ErrorActionPreference = 'Stop'
+          if (-not $exists) {
             gh release create $tag $zip.FullName $sumsPath --title $title --notes-file $notesPath --target '${{ github.ref_name }}'
           } else {
             gh release upload $tag $zip.FullName $sumsPath --clobber
