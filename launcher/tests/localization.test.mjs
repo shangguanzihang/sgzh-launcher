@@ -472,14 +472,14 @@ test('rendering thread choices save numeric overrides and return to Auto', async
 test('PlayStation input uses one localized select and preserves effects while SDL is selected', async () => {
   const [input, ...effects] = dualsenseFields
   assert.equal(input, 'dsInput')
-  assert.deepEqual(effects, ['dsTriggers', 'dsTriggerStrength', 'dsLightbar', 'dsHaptics'])
+  assert.deepEqual(effects, ['dsTriggers', 'dsTriggerStrength', 'dsLightbar', 'dsHaptics', 'dsSpeaker', 'dsPoliceRadio'])
   const field = key => launchFields.find(f => f.key === key)
   assert.equal(field(input).control, 'select')
   assert.deepEqual(field(input).choices.map(([id]) => id), ['auto', 'native', 'sdl'])
   const names = ['renderLaunchFieldRow', 'getFieldDimState', 'launchChoiceLabel', 'isLaunchModified',
     'handleLaunchInput', 'setLaunchOptionValue']
   const functions = statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text))
-  const prefs = { dsTriggers: true, dsTriggerStrength: 'weak', dsLightbar: 'amber', dsHaptics: false }
+  const prefs = { dsTriggers: true, dsTriggerStrength: 'weak', dsLightbar: 'amber', dsHaptics: false, dsSpeaker: true, dsPoliceRadio: true }
   const config = { launch: { dsInput: 'auto', ...prefs } }
   const sdl = { id: 'sdl', missing: [], mismatched: [] }
   let notice
@@ -505,8 +505,10 @@ test('PlayStation input uses one localized select and preserves effects while SD
       assert.ok(html.includes('<option value="' + value + '" selected>' + esc(label) + '</option>'), code)
       for (const key of effects) {
         const row = render(key)
-        assert.equal(/<(?:select|input)\b[^>]* disabled>/.test(row), value === 'sdl' && key !== 'dsHaptics', code + ' ' + key)
-        assert.equal(/<button\b[^>]* disabled>/.test(row), value === 'sdl' && key !== 'dsHaptics', code + ' ' + key)
+        // Every DualSense option applies on SDL too (the PS5 behaviour), so
+        // none is greyed out in any mode.
+        assert.ok(!/<(?:select|input)\b[^>]* disabled>/.test(row), code + ' ' + key)
+        assert.ok(!/<button\b[^>]* disabled>/.test(row), code + ' ' + key)
       }
       if (value !== 'sdl') continue
       assert.ok(html.includes('SDL') && html.includes('USB'), code)
@@ -524,6 +526,36 @@ test('PlayStation input uses one localized select and preserves effects while SD
         assert.ok(render(input).includes(warning), code)
         sdl[property] = []
       }
+    }
+    // The police radio plays only through the controller speaker: with the
+    // speaker off its row is greyed out, shown off and says why; the saved
+    // choice is kept for when the speaker is turned back on.
+    const hint = esc(t('Turn on {0} first.', t('Controller Speaker')))
+    config.launch.dsSpeaker = false
+    const off = render('dsPoliceRadio')
+    assert.match(off, /<input [^>]*data-option="dsPoliceRadio"[^>]* disabled>/, code)
+    assert.ok(!/<input [^>]*data-option="dsPoliceRadio"[^>]* checked/.test(off), code)
+    assert.ok(off.includes(hint), code)
+    assert.equal(config.launch.dsPoliceRadio, true)
+    config.launch.dsSpeaker = true
+    const on = render('dsPoliceRadio')
+    assert.match(on, /<input [^>]*data-option="dsPoliceRadio"[^>]* checked>/, code)
+    assert.ok(!on.includes(hint), code)
+  }
+})
+
+test('the controller speaker and police radio rows are translated in all 13 locales', async () => {
+  const keys = ['dsSpeaker', 'dsPoliceRadio'].flatMap(key => {
+    const field = launchFields.find(f => f.key === key)
+    assert.equal(field.control, 'toggle', key)
+    return [field.label, field.description]
+  })
+  keys.push('Turn on {0} first.')
+  for (const code of languages) {
+    const catalog = (await import('../src/locales/' + code + '.ts')).default
+    for (const key of keys) {
+      assert.ok(catalog[key]?.trim(), code + ' missing ' + key)
+      assert.notEqual(catalog[key], key, code + ' untranslated ' + key)
     }
   }
 })

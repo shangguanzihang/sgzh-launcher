@@ -300,8 +300,14 @@ function getFieldDimState(key: string): { disabled: boolean; offHint?: string } 
   if (key === 'ultrawide' && state.config.launch.resolution !== 'default') {
     return { disabled: true, offHint: t('An explicit resolution sets aspect and UI itself.') }
   }
-  if (state.config.launch.dsInput === 'sdl' && ['dsTriggers', 'dsTriggerStrength', 'dsLightbar'].includes(key)) {
-    return { disabled: true, offHint: t('SDL mode disables adaptive triggers and light bar. USB haptics still work.') }
+  // The DualSense options stay adjustable with PlayStation input on SDL: a
+  // DualSense on SDL gets the PS5 behaviour (`dualsense::ps5_route`), which
+  // applies Adaptive Triggers, Trigger Strength and Light Bar as the HID
+  // reader does.
+  // The police radio plays on the controller only through its speaker, so
+  // with Controller Speaker off it is off too, and shown off.
+  if (key === 'dsPoliceRadio' && !state.config.launch.dsSpeaker) {
+    return { disabled: true, offHint: t('Turn on {0} first.', t('Controller Speaker')) }
   }
   // The runtime paces with VSync whenever LARP_VSYNC is set, so the tearing
   // flag never applies while it is on (#4933). Show that precedence instead
@@ -741,7 +747,7 @@ function renderLaunchFieldRow(field: LaunchFieldMeta, customControl?: string): s
         <span class="select-chevron">${icons.chevron}</span>
       </div>`
   } else if (field.control === 'toggle') {
-    const checked = Boolean(val) && !(field.key === 'useMfgUnlocker' && dim.disabled)
+    const checked = Boolean(val) && !(['useMfgUnlocker', 'dsPoliceRadio'].includes(field.key) && dim.disabled)
     controlHtml = renderSwitch('option', field.key, field.label, checked, dim.disabled)
   } else {
     cellClass += field.key === 'mipBias' ? ' wide' : ' num-cell'

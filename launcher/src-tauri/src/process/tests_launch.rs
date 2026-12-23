@@ -938,6 +938,7 @@ fn every_key_prepare_command_sets_is_managed() {
     launch.ds_input = PlayStationInput::Native;
     launch.ds_triggers = false;
     launch.ds_haptics = false;
+    launch.ds_speaker = false;
     launch.ds_trigger_strength = "weak".into();
     launch.ds_lightbar = "off".into();
     launch.mip_bias = Some(-0.5);
@@ -961,6 +962,8 @@ fn every_key_prepare_command_sets_is_managed() {
         "LARP_D3D12_DRED",
         "LARP_DUALSENSE",
         "LARP_DS_SDL",
+        "LARP_DS_SPEAKER",
+        "LARP_DS_POLICE_RADIO",
     ] {
         assert!(
             set.iter().any(|k| k == key),
@@ -1018,6 +1021,7 @@ fn optional_overrides_preserve_auto_and_route_playstation_independently_of_effec
         for enabled in [true, false] {
             config.launch.ds_triggers = enabled;
             config.launch.ds_haptics = enabled;
+            config.launch.ds_speaker = enabled;
             config.launch.ds_trigger_strength = "weak".into();
             config.launch.ds_lightbar = "amber".into();
             let child = prepare_command(&config, &root, Kind::Play).unwrap();
@@ -1029,8 +1033,18 @@ fn optional_overrides_preserve_auto_and_route_playstation_independently_of_effec
                 Some("weak".into())
             );
             assert_eq!(launch_env(&child, "LARP_DS_LIGHTBAR"), Some("amber".into()));
-            for key in ["LARP_DS_TRIGGERS", "LARP_DS_HAPTICS"] {
+            for key in ["LARP_DS_TRIGGERS", "LARP_DS_HAPTICS", "LARP_DS_SPEAKER"] {
                 assert_eq!(launch_env(&child, key), (!enabled).then(|| "0".into()));
+            }
+            // The police radio: "1" only with the speaker and the option on.
+            for radio in [true, false] {
+                config.launch.ds_police_radio = radio;
+                let child = prepare_command(&config, &root, Kind::Play).unwrap();
+                let on = enabled && radio;
+                assert_eq!(
+                    launch_env(&child, "LARP_DS_POLICE_RADIO"),
+                    Some(if on { "1" } else { "0" }.into())
+                );
             }
         }
     }

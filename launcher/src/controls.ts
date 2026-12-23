@@ -150,8 +150,20 @@ export const launchFields: LaunchFieldMeta[] = [
   },
   {
     key: 'dsHaptics',
-    label: 'DualSense Haptics (USB)',
-    description: 'Connect by USB for detailed vibration effects.',
+    label: 'DualSense Haptics',
+    description: 'Detailed vibration effects, by USB or Bluetooth. USB only with Native input.',
+    control: 'toggle',
+  },
+  {
+    key: 'dsSpeaker',
+    label: 'Controller Speaker',
+    description: 'Phone sounds (ringtones, dialing, message alerts) play on the controller instead of your default sound output (USB).',
+    control: 'toggle',
+  },
+  {
+    key: 'dsPoliceRadio',
+    label: 'Police Radio on Controller',
+    description: 'The police radio plays on the controller speaker instead of your default sound output. Off by default, as on the PS5. Needs Controller Speaker on.',
     control: 'toggle',
   },
   {
@@ -515,7 +527,7 @@ export const graphicsTabFields: string[] = [
 export const hdrSliderFields: string[] = ['hdr_peak_brightness', 'hdr_black_level', 'hdr_brightness', 'hdr_paper_white']
 
 /** Controller settings. */
-export const dualsenseFields: string[] = ['dsInput', 'dsTriggers', 'dsTriggerStrength', 'dsLightbar', 'dsHaptics']
+export const dualsenseFields: string[] = ['dsInput', 'dsTriggers', 'dsTriggerStrength', 'dsLightbar', 'dsHaptics', 'dsSpeaker', 'dsPoliceRadio']
 
 /** Response of each controller stick (applied live). */
 export const stickFields: string[] = [

@@ -36,6 +36,7 @@ mod haptics;
 pub(crate) mod menumouse;
 pub mod mnk;
 pub mod playstation;
+mod dualsense;
 mod ps5_trigger;
 pub(crate) mod sticks;
 mod taps;
@@ -193,14 +194,61 @@ pub fn xinput_connected() -> bool {
     }
 }
 
-/// Installs the DualSense adaptive-trigger, R2 vehicle notch, PS5 rumble curve,
-/// dynamic light bar and USB PadHaptics hooks (ported from larpcity/larp
-/// #1525/#1380/#1672). Call once the title is mapped, before it runs.
-pub fn install_dualsense_triggers() {
+/// The launcher's PlayStation input choice (`LARP_DUALSENSE`, `LARP_DS_SDL`)
+/// for a DualSense: Auto (nothing set, the default) and SDL (`LARP_DS_SDL=1`)
+/// give it the PS5 build's behaviour (`dualsense`, ported from DualSense PS5
+/// Parity). Native input (`LARP_DUALSENSE=native`) keeps it on the HID
+/// reader, as does an `LARP_DS_SDL=0` that Auto keeps, and with the reader
+/// off (`LARP_DUALSENSE=0`) it is SDL's as any other pad.
+fn ps5_route(mode: playstation::Mode, ds_sdl: Option<&str>) -> bool {
+    use playstation::Mode;
+    match mode {
+        Mode::Off | Mode::Native => false,
+        Mode::Auto | Mode::Both => ds_sdl.map(str::trim) != Some("0"),
+    }
+}
+
+/// Who drives a DualSense: SDL on the PS5 route ([`ps5_route`]), whenever
+/// there is an `SDL3.dll` to carry it, and otherwise the HID reader. Only the
+/// transport: whose effects the pad gets is [`ps5_effects`]. Decided once,
+/// before the title runs.
+pub(crate) fn dualsense_through_sdl() -> bool {
+    static ON: LazyLock<bool> = LazyLock::new(|| {
+        let ds_sdl = std::env::var("LARP_DS_SDL").ok();
+        ps5_route(playstation::mode(), ds_sdl.as_deref()) && sdl::dll_present()
+    });
+    *ON
+}
+
+/// Whose effects a DualSense gets: the PS5 build's (`dualsense`), or the HID
+/// reader's own. Kept apart from who drives the pad
+/// ([`dualsense_through_sdl`]): `dualsense` works through whichever transport
+/// opens the pad for it (`dualsense::Link`). Only SDL does so far, so the two
+/// go together; once the HID reader can, this changes alone.
+pub(crate) fn ps5_effects() -> bool {
+    dualsense_through_sdl()
+}
+
+/// Installs the DualSense hooks in the title image at `base` (the build whose
+/// hash is `blake3_hex`). Call once the title is mapped, before it runs.
+///
+/// With [`ps5_effects`], those of `dualsense`: the PS5 build's trigger
+/// effects, light bar, R2 notch, Adaptive Speed Limiter, motor levels,
+/// haptics and engine haptics settings, for DualSenses on the transport that
+/// opens them for it. They sit where the HID reader's own sit (the pad apply
+/// slot, the notch call, the haptics output step), so only one set is
+/// placed. Otherwise the HID reader's: adaptive triggers, R2 notch, PS5
+/// rumble curve, dynamic light bar and USB PadHaptics (ported from
+/// larpcity/larp #1525/#1380/#1672).
+pub fn install_dualsense_triggers(blake3_hex: &str, base: usize) {
     #[cfg(windows)]
     {
-        playstation::install_hook();
-        haptics::install();
+        if ps5_effects() {
+            dualsense::install(blake3_hex, base);
+        } else {
+            playstation::install_hook();
+            haptics::install();
+        }
     }
 }
 
@@ -222,6 +270,7 @@ pub fn stop_playstation_rumble() -> bool {
 pub fn shutdown() {
     #[cfg(windows)]
     {
+        dualsense::release();
         haptics::stop();
         playstation::stop_rumble();
     }
@@ -2080,11 +2129,12 @@ impl Device {
             id,
             root_id: id,
             supported_input: kind(index),
-            // Low and high frequency, plus the trigger motors when the
-            // DualSense hooks are on (their levels drive the trigger rumble
-            // fallback; larpcity/larp#1525).
+            // Low and high frequency, plus the trigger motors when the HID
+            // reader's DualSense hooks are on (their levels drive the trigger
+            // rumble fallback; larpcity/larp#1525). Not with `dualsense`: the
+            // PS5 build gives a DualSense's triggers no motor levels.
             rumble_motors: if index == PAD {
-                if playstation::hooks_enabled() { 0xF } else { 0x3 }
+                if playstation::hooks_enabled() && !ps5_effects() { 0xF } else { 0x3 }
             } else {
                 0
             },
@@ -3493,5 +3543,20 @@ mod sdl_switch_tests {
         for on in [None, Some(""), Some("1"), Some("on"), Some("true"), Some("yes"), Some("auto"), Some("00"), Some("nope")] {
             assert!(sdl_allowed(on), "{on:?} skips SDL");
         }
+    }
+
+    #[test]
+    fn playstation_input_picks_the_route() {
+        use super::playstation::Mode;
+        use super::ps5_route;
+        // Auto (the launcher sets nothing) and SDL: the PS5 build's behaviour.
+        assert!(ps5_route(Mode::Auto, None));
+        assert!(ps5_route(Mode::Auto, Some("1")));
+        assert!(ps5_route(Mode::Both, None));
+        // Native input, an LARP_DS_SDL=0 that Auto keeps, the reader off.
+        assert!(!ps5_route(Mode::Native, Some("0")));
+        assert!(!ps5_route(Mode::Native, Some("1")));
+        assert!(!ps5_route(Mode::Auto, Some(" 0 ")));
+        assert!(!ps5_route(Mode::Off, Some("1")));
     }
 }

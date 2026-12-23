@@ -100,6 +100,8 @@ pub(super) const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_RAIN_FIX",
     "LARP_DS_TRIGGERS",
     "LARP_DS_HAPTICS",
+    "LARP_DS_SPEAKER",
+    "LARP_DS_POLICE_RADIO",
     "LARP_DS_TRIGGER_STRENGTH",
     "LARP_DS_LIGHTBAR",
     "LARP_MIP_BIAS",
@@ -552,6 +554,17 @@ fn build_for_adapter(
     if !launch.ds_haptics {
         child.env("LARP_DS_HAPTICS", "0");
     }
+    // The pad's speaker (phone sounds, and the police radio when asked),
+    // which then plays them alone, as the PS5 does: off leaves them on the
+    // TV, as on a PS5 whose pad has no speaker.
+    if !launch.ds_speaker {
+        child.env("LARP_DS_SPEAKER", "0");
+    }
+    // The police radio on the pad's speaker, off by default as on the PS5,
+    // and only with the speaker. Set either way: runtimes before this option
+    // (and the HID reader's speaker in #3451) read it as on unless `0`.
+    let radio = launch.ds_speaker && launch.ds_police_radio;
+    child.env("LARP_DS_POLICE_RADIO", if radio { "1" } else { "0" });
     if matches!(
         launch.ds_trigger_strength.as_str(),
         "strong" | "medium" | "weak" | "off"

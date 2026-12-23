@@ -332,6 +332,15 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_DS_LIGHTBAR",
     "LARP_DS_TOUCHPAD",
     "LARP_DS_SDL",
+    // The DualSense module on SDL: its speaker (and the police scanner on
+    // it), speed limiter, haptics over Bluetooth, log and recording reach
+    // the pad and the title's audio, never a pipeline.
+    "LARP_DS_SPEAKER",
+    "LARP_DS_POLICE_RADIO",
+    "LARP_DS_SPEED_LIMITER",
+    "LARP_DS_BT_HAPTICS",
+    "LARP_DS_LOG",
+    "LARP_DS_RECORD",
     // Store entitlements, the DirectStorage cap and queue/thread layout.
     "LARP_OWNED",
     "LARP_DSTORAGE_CACHE_GB",
@@ -1368,6 +1377,8 @@ mod tests {
             "LARP_FRAME_BATCH_POOL",
             "LARP_FRAME_BATCH_RECOVERY",
             "LARP_SUBRENDER_WORKERS", "LARP_ADAPTIVE_MIP_LIMITS",
+            "LARP_DS_SPEAKER", "LARP_DS_POLICE_RADIO", "LARP_DS_SPEED_LIMITER", "LARP_DS_LOG", "LARP_DS_RECORD",
+            "LARP_DS_BT_HAPTICS",
             "LARP_ASYNC_COMPUTE", "LARP_HOST_RAM_FLOOR_MB", "LARP_RECORD_PRIORITY", "LARP_TEXTURE_AT_CACHE",
             "LARP_PRIORITY_BOOST", "LARP_TITLE_PRIORITY_MAX", "LARP_CORES", "LARP_AUDIO_CORES", "LARP_AUDIO_LOGICAL_CAP",
             "LARP_AUDIO_BUFFER_MS", "LARP_AUDIO_MMCSS", "LARP_AUDIO_TIMING",
