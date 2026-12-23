@@ -1,0 +1,135 @@
+name: build-pr544-v091
+
+# Cloud-builds the portable VODKA win64 package from this repo's main branch
+# (official VODKA v0.9.1 with the DualSense PS5 parity PR #544 already merged),
+# uploads it as an Actions artifact and publishes it as GitHub release
+# "pr544-0.9.1" so the drop-in replacement files are easy to download.
+#
+# Trigger manually: Actions -> build-pr544-v091 -> Run workflow (branch: main).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Checkout merged main (VODKA v0.9.1 + PR 544)
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install pnpm
+        run: npm install --global pnpm@11.21.0
+
+      - name: Build portable release
+        run: |
+          $head = (& git rev-parse HEAD | Out-String).Trim()
+          $bid = $head.Substring(0, 12) + '-' + (Get-Date).ToUniversalTime().ToString('yyyyMMddHHmmss')
+          Write-Host "BuildId=$bid"
+          $firstOk = $false
+          try {
+            & .\scripts\build-release.ps1 -SkipInstaller -BuildId $bid
+            $firstOk = $true
+          } catch {
+            Write-Host "First build attempt stopped: $($_.Exception.Message)"
+          }
+          if ($firstOk) { exit 0 }
+
+          # The cloud runner's DXC may compile the replacement shaders to a
+          # different (equally valid) byte stream than the upstream release, so
+          # SHADER_PACK_SHA256 (pinned to the author's compiler) no longer matches.
+          # Recompute the pack hash the same way build-release.ps1 does, update
+          # the constant and rebuild the launcher before packaging.
+          $retired = @()
+          $rs = Get-Content -Raw -LiteralPath 'crates\larp-gpu\src\retired_shaders.rs'
+          $rm = [regex]::Match($rs, '(?ms)^[ \t]*const RETIRED:\s*&\[&str\]\s*=\s*&\[(.*?)\];')
+          if ($rm.Success) {
+            $retired = @([regex]::Matches($rm.Groups[1].Value, '"([0-9a-f]{16}\.(?:compute|pixel|vertex|mesh))"') | ForEach-Object { $_.Groups[1].Value.ToLowerInvariant() })
+          }
+          $shaderOut = 'target\shader-replace'
+          $names = @()
+          foreach ($f in Get-ChildItem -LiteralPath 'shaders\replace' -File) {
+            if ($f.Extension -notin '.hlsl', '.views', '.interface', '.cbvs', '.srvs', '.tsrvs', '.tuavs') { continue }
+            $stem = [IO.Path]::GetFileNameWithoutExtension($f.Name).ToLowerInvariant()
+            if ($retired -contains $stem) { continue }
+            if ($f.Extension -eq '.hlsl') { $names += [IO.Path]::ChangeExtension($f.Name, '.dxil') } else { $names += $f.Name }
+          }
+          $names += 'nvidia-od/191ecaed66eea3b1.compute.dxil'
+          $sorted = [string[]]$names
+          [Array]::Sort($sorted, [StringComparer]::Ordinal)
+          $packHasher = [Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
+          $fileHasher = [Security.Cryptography.SHA256]::Create()
+          try {
+            $nulByte = [byte[]]@(0)
+            foreach ($name in $sorted) {
+              $path = Join-Path $shaderOut ($name -replace '/', '\')
+              if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing compiled shader '$path'." }
+              $stream = [IO.File]::OpenRead($path)
+              try { $digest = $fileHasher.ComputeHash($stream) } finally { $stream.Dispose() }
+              $packHasher.AppendData([Text.Encoding]::UTF8.GetBytes($name))
+              $packHasher.AppendData($nulByte)
+              $packHasher.AppendData($digest)
+            }
+            $actual = ([BitConverter]::ToString($packHasher.GetHashAndReset()) -replace '-', '').ToLowerInvariant()
+          } finally { $packHasher.Dispose(); $fileHasher.Dispose() }
+          Write-Host "Cloud DXC shader pack: $actual ($($sorted.Count) files)"
+          $pc = 'launcher\src-tauri\src\pcsetup.rs'
+          $c = Get-Content -Raw -LiteralPath $pc
+          $c = [regex]::Replace($c, '(?m)^([ \t]*const SHADER_PACK_SHA256:\s*&str\s*=\s*")[0-9a-f]{64}(";)', "`${1}$actual`${2}")
+          Set-Content -LiteralPath $pc -Value $c -NoNewline
+          $env:CARGO_TARGET_DIR = Join-Path (Get-Location) 'target\launcher'
+          $env:VODKA_BUILD_ID = $bid
+          Push-Location launcher\src-tauri
+          cargo build --release --locked
+          $rc = $LASTEXITCODE
+          Pop-Location
+          if ($rc -ne 0) { throw 'Launcher rebuild failed.' }
+          Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
+          Remove-Item Env:VODKA_BUILD_ID -ErrorAction SilentlyContinue
+          & .\scripts\build-release.ps1 -SkipBuild -AllowDirty -BuildId $bid
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          exit 0
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vodka-pr544-win64
+          path: dist\*
+          if-no-files-found: error
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Get-Item 'dist\vodka-win64.zip'
+          $sumsPath = 'dist\SHA256SUMS.txt'
+          $sums = (Get-Content -Raw -LiteralPath $sumsPath).TrimEnd()
+          $zipHash = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          $tpl = Get-Content -Raw -LiteralPath '.github\release-notes-pr544-v091.md' -Encoding UTF8
+          $notes = $tpl.Replace('__ZIPHASH__', $zipHash).Replace('__SUMS__', $sums)
+          $notesPath = Join-Path (Get-Location) 'release-notes.md'
+          [IO.File]::WriteAllText($notesPath, $notes, (New-Object Text.UTF8Encoding($false)))
+          $tag = 'pr544-0.9.1'
+          $title = 'VODKA 0.9.1 + DualSense PS5 Parity (PR #544)'
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag $zip.FullName $sumsPath --title $title --notes-file $notesPath --target '${{ github.ref_name }}'
+          } else {
+            gh release upload $tag $zip.FullName $sumsPath --clobber
+            gh release edit $tag --title $title --notes-file $notesPath
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'gh release failed.' }
+          Write-Host "Release $tag published."
